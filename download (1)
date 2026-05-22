@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import {
+  LayoutDashboard,
+  Package,
+  Layers,
+  ClipboardList,
+  Mail,
+  FileUp,
+  Settings,
+  ChevronLeft,
+  ChevronRight,
+  Truck,
+  Bell,
+  User,
+  LogOut,
+} from 'lucide-react';
+
+export type Page = 'dashboard' | 'shipments' | 'orders' | 'actions' | 'emails' | 'import' | 'settings';
+
+interface NavItem {
+  id: Page;
+  label: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  badge?: number;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+  { id: 'shipments', label: 'Suivi colis', icon: Package },
+  { id: 'orders', label: 'Vue OL', icon: Layers },
+  { id: 'actions', label: 'Actions métier', icon: ClipboardList },
+  { id: 'emails', label: 'Historique mails', icon: Mail },
+  { id: 'import', label: 'Import CSV', icon: FileUp },
+  { id: 'settings', label: 'Paramètres', icon: Settings },
+];
+
+interface LayoutProps {
+  currentPage: Page;
+  onNavigate: (page: Page) => void;
+  alertCount?: number;
+  children: React.ReactNode;
+}
+
+export default function Layout({ currentPage, onNavigate, alertCount = 0, children }: LayoutProps) {
+  const [collapsed, setCollapsed] = useState(false);
+
+  return (
+    <div className="flex h-screen bg-gray-50 overflow-hidden">
+      {/* Sidebar */}
+      <aside
+        className={`flex flex-col bg-slate-900 transition-all duration-300 ${
+          collapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        {/* Logo */}
+        <div className={`flex items-center gap-3 px-4 h-16 border-b border-slate-700 ${collapsed ? 'justify-center' : ''}`}>
+          <div className="flex items-center justify-center w-8 h-8 bg-blue-600 rounded-lg flex-shrink-0">
+            <Truck size={16} className="text-white" />
+          </div>
+          {!collapsed && (
+            <div>
+              <p className="text-white font-bold text-sm leading-tight">DPD Transport</p>
+              <p className="text-slate-400 text-xs">Suivi opérationnel</p>
+            </div>
+          )}
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 py-4 overflow-y-auto">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = currentPage === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onNavigate(item.id)}
+                title={collapsed ? item.label : undefined}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 mb-0.5 text-sm transition-colors relative
+                  ${active
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                  }
+                  ${collapsed ? 'justify-center' : ''}
+                `}
+              >
+                <Icon size={18} className="flex-shrink-0" />
+                {!collapsed && <span className="truncate">{item.label}</span>}
+                {item.id === 'dashboard' && alertCount > 0 && !collapsed && (
+                  <span className="ml-auto bg-red-500 text-white text-xs rounded-full px-1.5 py-0.5 min-w-[20px] text-center">
+                    {alertCount}
+                  </span>
+                )}
+                {item.id === 'dashboard' && alertCount > 0 && collapsed && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Collapse toggle */}
+        <div className="border-t border-slate-700 p-2">
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            className="w-full flex items-center justify-center py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors"
+          >
+            {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main content */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Top bar */}
+        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 flex-shrink-0">
+          <div>
+            <h1 className="text-gray-900 font-semibold text-lg">
+              {NAV_ITEMS.find((n) => n.id === currentPage)?.label}
+            </h1>
+          </div>
+          <div className="flex items-center gap-4">
+            {/* Alert bell */}
+            <button className="relative text-gray-500 hover:text-gray-700 transition-colors">
+              <Bell size={20} />
+              {alertCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
+                  {alertCount > 9 ? '9+' : alertCount}
+                </span>
+              )}
+            </button>
+
+            {/* User menu */}
+            <div className="flex items-center gap-2 pl-4 border-l border-gray-200">
+              <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                <User size={16} className="text-blue-600" />
+              </div>
+              <div className="hidden sm:block">
+                <p className="text-sm font-medium text-gray-900">Transport</p>
+                <p className="text-xs text-gray-500">Opérateur</p>
+              </div>
+              <button className="ml-2 text-gray-400 hover:text-gray-600 transition-colors">
+                <LogOut size={16} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Page content */}
+        <main className="flex-1 overflow-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

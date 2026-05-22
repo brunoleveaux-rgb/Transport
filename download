@@ -1,0 +1,499 @@
+import { useEffect, useState, useRef } from 'react';
+import {
+  Search,
+  Filter,
+  ExternalLink,
+  AlertTriangle,
+  DollarSign,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  Download,
+  MessageSquarePlus,
+  X,
+} from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import type { Shipment, BusinessAction } from '../lib/types';
+import StatusBadge from '../components/StatusBadge';
+
+type SortKey = keyof Shipment;
+type SortDir = 'asc' | 'desc';
+
+interface ActionModalProps {
+  shipment: Shipment;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function ActionModal({ shipment, onClose, onSaved }: ActionModalProps) {
+  const [actionType, setActionType] = useState<BusinessAction['action_type']>('comment');
+  const [description, setDescription] = useState('');
+  const [newStatus, setNewStatus] = useState(shipment.statut_colis);
+  const [montant, setMontant] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave() {
+    if (!description.trim()) return;
+    setSaving(true);
+
+    const { data: { user } } = await supabase.auth.getUser();
+
+    await supabase.from('transport_business_actions').insert({
+      shipment_id: shipment.id,
+      no_contenant: shipment.no_contenant,
+      ol: shipment.ol,
+      action_type: actionType,
+      description,
+      old_status: shipment.statut_colis,
+      new_status: actionType === 'status_force' ? newStatus : shipment.statut_colis,
+      montant_indemnisation: montant ? parseFloat(montant) : 0,
+      user_id: user?.id ?? null,
+      user_name: user?.email ?? 'Utilisateur',
+    });
+
+    if (actionType === 'status_force') {
+      await supabase
+        .from('transport_shipments')
+        .update({
+          statut_colis: newStatus,
+          statut_force: newStatus,
+          date_statut_force: new Date().toISOString(),
+        })
+        .eq('id', shipment.id);
+    }
+
+    if (actionType === 'indemnisation') {
+      await supabase
+        .from('transport_shipments')
+        .update({
+          en_indemnisation: true,
+          montant_indemnisation: montant ? parseFloat(montant) : 0,
+        })
+        .eq('id', shipment.id);
+    }
+
+    setSaving(false);
+    onSaved();
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4">
+        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900">Action métier</h2>
+            <p className="text-sm text-gray-500 mt-0.5">{shipment.no_contenant} · {shipment.client_livre}</p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Type d'action</label>
+            <select
+              value={actionType}
+              onChange={(e) => setActionType(e.target.value as BusinessAction['action_type'])}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="comment">Commentaire</option>
+              <option value="status_force">Forcer statut</option>
+              <option value="indemnisation">Indemnisation</option>
+              <option value="relance">Relance transporteur</option>
+            </select>
+          </div>
+
+          {actionType === 'status_force' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Nouveau statut</label>
+              <select
+                value={newStatus}
+                onChange={(e) => setNewStatus(e.target.value as Shipment['statut_colis'])}
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {['En cours', 'En transit', 'Livré', 'Non livré', 'Anomalie', 'Perdu', 'Retour expéditeur'].map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {actionType === 'indemnisation' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Montant indemnisation (€)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={montant}
+                onChange={(e) => setMontant(e.target.value)}
+                placeholder="0.00"
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Description *</label>
+            <textarea
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Saisissez votre commentaire ou action..."
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3 p-6 border-t border-gray-100">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+          >
+            Annuler
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={!description.trim() || saving}
+            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors disabled:opacity-50"
+          >
+            {saving ? 'Enregistrement...' : 'Enregistrer'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Shipments() {
+  const [shipments, setShipments] = useState<Shipment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [sortKey, setSortKey] = useState<SortKey>('date_expedition');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [filterNonLivre, setFilterNonLivre] = useState(false);
+  const [filterAlertes, setFilterAlertes] = useState(false);
+  const [filterIndemnisation, setFilterIndemnisation] = useState(false);
+  const [filterOL, setFilterOL] = useState('');
+  const [filterClient, setFilterClient] = useState('');
+  const [filterStatut, setFilterStatut] = useState('');
+  const [actionModal, setActionModal] = useState<Shipment | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  async function loadShipments() {
+    setLoading(true);
+    const { data } = await supabase
+      .from('transport_shipments')
+      .select('*')
+      .order('date_expedition', { ascending: false });
+    setShipments(data ?? []);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadShipments();
+  }, []);
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) {
+      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  }
+
+  const filtered = shipments
+    .filter((s) => {
+      if (filterNonLivre && s.statut_colis !== 'Non livré' && s.statut_colis !== 'Perdu') return false;
+      if (filterAlertes && !s.alerte) return false;
+      if (filterIndemnisation && !s.en_indemnisation) return false;
+      if (filterOL && !s.ol.toLowerCase().includes(filterOL.toLowerCase())) return false;
+      if (filterClient && !s.client_livre.toLowerCase().includes(filterClient.toLowerCase()) && !s.code_client.toLowerCase().includes(filterClient.toLowerCase())) return false;
+      if (filterStatut && s.statut_colis !== filterStatut) return false;
+      if (search) {
+        const q = search.toLowerCase();
+        return (
+          s.no_contenant.toLowerCase().includes(q) ||
+          s.ol.toLowerCase().includes(q) ||
+          s.commande.toLowerCase().includes(q) ||
+          s.client_livre.toLowerCase().includes(q) ||
+          s.code_client.toLowerCase().includes(q) ||
+          s.ville.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const av = a[sortKey] ?? '';
+      const bv = b[sortKey] ?? '';
+      const cmp = String(av).localeCompare(String(bv), 'fr');
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+  function SortIcon({ field }: { field: SortKey }) {
+    if (sortKey !== field) return <ChevronDown size={12} className="text-gray-300" />;
+    return sortDir === 'asc'
+      ? <ChevronUp size={12} className="text-blue-500" />
+      : <ChevronDown size={12} className="text-blue-500" />;
+  }
+
+  const uniqueStatuts = [...new Set(shipments.map((s) => s.statut_colis))];
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Toolbar */}
+      <div className="bg-white border-b border-gray-200 px-6 py-4 space-y-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          {/* Search */}
+          <div className="relative flex-1 min-w-60">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Rechercher colis, OL, client, commande..."
+              className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            {search && (
+              <button onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Quick filters */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setFilterNonLivre(!filterNonLivre)}
+              className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                filterNonLivre
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+              }`}
+            >
+              Non livrés
+            </button>
+            <button
+              onClick={() => setFilterAlertes(!filterAlertes)}
+              className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                filterAlertes
+                  ? 'bg-orange-50 text-orange-700 border-orange-200'
+                  : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+              }`}
+            >
+              Alertes
+            </button>
+            <button
+              onClick={() => setFilterIndemnisation(!filterIndemnisation)}
+              className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                filterIndemnisation
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+              }`}
+            >
+              Indemnisation
+            </button>
+          </div>
+
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors ${
+              showFilters
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+            }`}
+          >
+            <Filter size={14} />
+            Filtres avancés
+          </button>
+
+          <div className="ml-auto flex items-center gap-2">
+            <span className="text-sm text-gray-500">
+              {filtered.length} / {shipments.length} colis
+            </span>
+            <button
+              onClick={loadShipments}
+              className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+              title="Actualiser"
+            >
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <button className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="Exporter">
+              <Download size={15} />
+            </button>
+          </div>
+        </div>
+
+        {/* Advanced filters */}
+        {showFilters && (
+          <div className="flex items-center gap-3 flex-wrap pt-2 border-t border-gray-100">
+            <input
+              type="text"
+              value={filterOL}
+              onChange={(e) => setFilterOL(e.target.value)}
+              placeholder="Filtrer par OL"
+              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-40"
+            />
+            <input
+              type="text"
+              value={filterClient}
+              onChange={(e) => setFilterClient(e.target.value)}
+              placeholder="Filtrer par client"
+              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-48"
+            />
+            <select
+              value={filterStatut}
+              onChange={(e) => setFilterStatut(e.target.value)}
+              className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Tous les statuts</option>
+              {uniqueStatuts.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            {(filterOL || filterClient || filterStatut) && (
+              <button
+                onClick={() => { setFilterOL(''); setFilterClient(''); setFilterStatut(''); }}
+                className="text-xs text-gray-500 hover:text-gray-700 underline"
+              >
+                Réinitialiser
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="flex-1 overflow-auto">
+        {loading ? (
+          <div className="flex items-center justify-center h-48">
+            <RefreshCw size={20} className="animate-spin text-gray-400" />
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 sticky top-0 z-10">
+              <tr>
+                {[
+                  { key: 'date_expedition', label: 'Date exp.' },
+                  { key: 'no_contenant', label: 'N° Colis' },
+                  { key: 'statut_colis', label: 'Statut' },
+                  { key: 'ol', label: 'OL' },
+                  { key: 'commande', label: 'Commande' },
+                  { key: 'code_client', label: 'Code client' },
+                  { key: 'client_livre', label: 'Client livré' },
+                  { key: 'cp', label: 'CP' },
+                  { key: 'ville', label: 'Ville' },
+                  { key: 'poids', label: 'Poids' },
+                  { key: 'alerte', label: '' },
+                ].map(({ key, label }) => (
+                  <th
+                    key={key}
+                    onClick={() => label ? toggleSort(key as SortKey) : undefined}
+                    className={`text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap border-b border-gray-200 select-none ${label ? 'cursor-pointer hover:text-gray-700' : ''}`}
+                  >
+                    <span className="flex items-center gap-1">
+                      {label}
+                      {label && <SortIcon field={key as SortKey} />}
+                    </span>
+                  </th>
+                ))}
+                <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide border-b border-gray-200">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={12} className="text-center py-16 text-gray-400">
+                    Aucun colis correspondant aux critères
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((s) => (
+                  <tr
+                    key={s.id}
+                    className={`hover:bg-blue-50/30 transition-colors ${
+                      s.en_indemnisation ? 'bg-rose-50/40' :
+                      s.alerte ? 'bg-orange-50/30' : ''
+                    }`}
+                  >
+                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
+                      {new Date(s.date_expedition).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-gray-800 whitespace-nowrap">
+                      {s.no_contenant}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <StatusBadge status={s.statut_colis} />
+                    </td>
+                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap font-medium text-xs">
+                      {s.ol}
+                    </td>
+                    <td className="px-4 py-3 text-gray-600 text-xs whitespace-nowrap">{s.commande}</td>
+                    <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{s.code_client}</td>
+                    <td className="px-4 py-3 text-gray-800 max-w-48 truncate font-medium">
+                      {s.client_livre}
+                    </td>
+                    <td className="px-4 py-3 text-gray-500 text-xs whitespace-nowrap">{s.cp}</td>
+                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{s.ville}</td>
+                    <td className="px-4 py-3 text-gray-600 whitespace-nowrap text-xs">
+                      {s.poids?.toFixed(1)} kg
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        {s.alerte && (
+                          <span title={s.alerte_detail}>
+                            <AlertTriangle size={14} className="text-orange-500" />
+                          </span>
+                        )}
+                        {s.en_indemnisation && (
+                          <span title="En indemnisation">
+                            <DollarSign size={14} className="text-rose-500" />
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        {s.tracking_url && (
+                          <a
+                            href={s.tracking_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-500 hover:text-blue-700 transition-colors"
+                            title="Tracking DPD"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                        <button
+                          onClick={() => setActionModal(s)}
+                          className="text-gray-400 hover:text-blue-600 transition-colors"
+                          title="Ajouter action"
+                        >
+                          <MessageSquarePlus size={14} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Action modal */}
+      {actionModal && (
+        <ActionModal
+          shipment={actionModal}
+          onClose={() => setActionModal(null)}
+          onSaved={loadShipments}
+        />
+      )}
+    </div>
+  );
+}
